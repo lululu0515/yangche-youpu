@@ -1269,7 +1269,17 @@ em { font-style: normal; }
 .field input {
   flex: 1;
   min-width: 0;
+  /* Android WebView 会给 number/date 套一层内嵌边框，并且默认高度只有文字行高，
+     点击行内上下留白时聚焦不到，表现成「键盘弹不出来」。统一抹平并撑满整行。 */
+  -webkit-appearance: none;
+  appearance: none;
+  align-self: stretch;
+  height: auto;
+  min-height: 24px;
+  padding: 0;
   border: 0;
+  border-radius: 0;
+  box-shadow: none;
   outline: 0;
   background: transparent;
   font: inherit;
@@ -1278,9 +1288,57 @@ em { font-style: normal; }
   text-align: right;
   font-weight: 500;
 }
+.field input::-webkit-outer-spin-button,
+.field input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+}
+.field input[type="number"] { -moz-appearance: textfield; }
 .field input::placeholder { color: var(--ink-4); font-weight: 400; }
 .field input[type="date"] { text-align: right; }
 .field__suffix { font-size: 10px; color: var(--ink-3); flex: none; }
+
+/* 加油：是否加满跳枪（满箱法的前提，未加满的那次不能直接折算油耗） */
+.yc-flag {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 7px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: rgba(255,255,255,.62);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.7), 0 4px 12px -12px rgba(20,50,90,.5);
+}
+.yc-flag[hidden] { display: none; }
+.yc-flag__k { font-size: 11px; color: var(--ink-3); flex: 1; min-width: 0; }
+.yc-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(20,50,90,.07);
+  flex: none;
+}
+.yc-seg button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1;
+  color: var(--ink-3);
+  padding: 7px 10px;
+  min-height: 28px;
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.yc-seg button.is-on {
+  background: #fff;
+  color: var(--brand-ink);
+  font-weight: 600;
+  box-shadow: 0 2px 8px -6px rgba(20,50,90,.7);
+}
 
 .keypad {
   display: grid;
@@ -1290,6 +1348,11 @@ em { font-style: normal; }
   position: relative;
   z-index: 1;
 }
+/* 点里程/加油量/备注时让位给系统键盘，避免两层键盘叠在一起；
+   只留一颗「完成」，否则用户打完字找不到保存入口 */
+.keypad.is-off { grid-template-columns: 1fr; }
+.keypad.is-off .key:not(.key--ok) { display: none; }
+.keypad.is-off .key--ok { grid-row: auto; grid-column: 1 / -1; }
 .key {
   height: 44px;
   border-radius: 14px;
@@ -1316,6 +1379,10 @@ em { font-style: normal; }
 .key--ok:active { background: linear-gradient(165deg, #31c084, #12a05f 55%, #0a8149); }
 
 .save-note { text-align: center; font-size: 9px; color: var(--ink-4); padding: 2px 0 6px; }
+@media (max-height: 720px) {
+  /* 矮屏优先保证备注与「是否加满」可见，这句说明可以省 */
+  #entrySaveNote { display: none; }
+}
 
 /* 车辆详情抽屉 */
 .cardetail__hero {

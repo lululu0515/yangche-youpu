@@ -8,7 +8,7 @@ const pad = (n) => String(n).padStart(2, "0");
 const STORE_KEY = "yangche.records.v2";
 const VEHICLE_KEY = "yangche.vehicle.v1";
 const SETTINGS_KEY = "yangche.settings.v1";
-const APP_VERSION = "1.11.4";
+const APP_VERSION = "1.11.5";
 const BACKUP_PREFIX = "yangche-";
 const BACKUP_KEEP = 10;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -178,7 +178,7 @@ const state = {
   month: `${today.getFullYear()}-${pad(today.getMonth() + 1)}`,
   filter: "all",
   page: "home",
-  entry: { cat: "fuel", amount: "0", date: todayISO, mileage: "", liters: "", note: "", editingId: null },
+  entry: { cat: "fuel", amount: "0", date: todayISO, mileage: "", liters: "", note: "", full: true, editingId: null },
   activeRecord: null,
 };
 
@@ -189,7 +189,15 @@ function load() {
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) {
-        state.records = arr;
+        /* 旧版本把别的账本的英文类别（parking 等）原样存了进来，读的时候统一归一 */
+        let migrated = false;
+        state.records = arr.map((r) => {
+          if (!r || typeof r !== "object") return r;
+          const cat = resolveCat(r.cat);
+          if (cat !== r.cat) { migrated = true; return { ...r, cat }; }
+          return r;
+        });
+        if (migrated) persist();
         loaded = true;
       }
     }
@@ -251,18 +259,41 @@ function latestMileage() {
   return Math.max(fromRecords, manual);
 }
 
-function avgFuel() {
-  const fuel = state.records
+/* 满箱法：只有「加满跳枪」到下一次「加满跳枪」之间才是完整周期。
+   两次加满之间没加满的那几笔，油量要一起算进这个周期，不能各自去除里程。
+   旧数据没有 full 字段，按加满处理，结果与之前一致。 */
+function isFullFuel(r) {
+  return !!r && r.full !== false && r.full !== 0 && r.full !== "0" && r.full !== "false";
+}
+
+function fuelEntries() {
+  return state.records
     .filter((r) => r.cat === "fuel" && Number(r.mileage) > 0 && Number(r.liters) > 0)
-    .sort((a, b) => b.mileage - a.mileage);
-  if (fuel.length < 2) return null;
-  const last = fuel[0];
-  const prev = fuel.slice(1).find((r) => Number(r.mileage) < Number(last.mileage));
-  if (!prev) return null;
-  const dist = Number(last.mileage) - Number(prev.mileage);
-  if (dist <= 0) return null;
-  const val = (Number(last.liters) / dist) * 100;
-  return val > 0 && val < 40 ? val : null;
+    .sort((a, b) => Number(a.mileage) - Number(b.mileage) || String(a.date).localeCompare(String(b.date)));
+}
+
+/** 最近一个完整满箱周期：两次加满之间的总油量 ÷ 总里程 */
+function fuelCycle() {
+  const list = fuelEntries();
+  if (list.length < 2) return null;
+  const fullIdx = [];
+  list.forEach((r, i) => { if (isFullFuel(r)) fullIdx.push(i); });
+  if (fullIdx.length < 2) return null;
+  const from = fullIdx[fullIdx.length - 2];
+  const to = fullIdx[fullIdx.length - 1];
+  const start = list[from];
+  const end = list[to];
+  const dist = Number(end.mileage) - Number(start.mileage);
+  if (!(dist > 0)) return null;
+  const liters = list.slice(from + 1, to + 1).reduce((a, r) => a + Number(r.liters || 0), 0);
+  const value = (liters / dist) * 100;
+  if (!(value > 0) || value >= 40) return null;
+  return { value, start, end, liters, dist };
+}
+
+function avgFuel() {
+  const cycle = fuelCycle();
+  return cycle ? cycle.value : null;
 }
 
 function costPerKm() {
@@ -276,12 +307,14 @@ function costPerKm() {
 
 /* 指标为空时，把「还差什么」直接写在卡片下方，避免用户以为是故障 */
 function fuelHintText() {
-  if (avgFuel() !== null) return "连续加满法";
-  const fuel = state.records.filter((r) => r.cat === "fuel" && Number(r.mileage) > 0 && Number(r.liters) > 0);
+  if (fuelCycle()) return "满箱到满箱 · 跳枪法";
+  const fuel = fuelEntries();
   if (fuel.length === 0) return "记 2 次加油后显示";
   if (fuel.length === 1) return "再记 1 次加油即可";
-  const miles = fuel.map((r) => Number(r.mileage));
-  if (new Set(miles).size < 2) return "两次加油的里程需不同";
+  const fulls = fuel.filter(isFullFuel);
+  if (fulls.length < 2) return "「加满跳枪」满 2 次后显示";
+  const miles = fulls.map((r) => Number(r.mileage));
+  if (new Set(miles).size < 2) return "两次加满的里程需不同";
   return "里程或油量可能有误";
 }
 
@@ -332,10 +365,12 @@ function lastCareMileage() {
 function serviceState() {
   const km = latestMileage();
   const interval = Number(state.vehicle.serviceInterval) || 0;
-  const manualBase = Number(state.vehicle.serviceBase) || 0;
-  const base = manualBase > 0 ? manualBase : lastCareMileage();
   if (!km) return { text: "待记录里程", remaining: null, next: null, due: false };
   if (!interval) return { text: "未设置间隔", remaining: null, next: null, due: false };
+  const manualBase = Number(state.vehicle.serviceBase) || 0;
+  const base = manualBase > 0 ? manualBase : lastCareMileage();
+  /* 没有基准就不能拿 0 当上次保养里程，否则 7200km 后一律误报「已到保养里程」 */
+  if (!base) return { text: "填上次保养里程", remaining: null, next: null, due: false };
   const next = base + interval;
   const remaining = next - km;
   if (remaining <= 0) return { text: "已到保养里程", remaining, next, due: true };
@@ -1197,6 +1232,8 @@ function bindDock() {
 }
 /* ---------- 抽屉 ---------- */
 let sheetOpener;
+const sheetStack = [];
+const sheetOpeners = new Map();
 function openSheet(id, trigger = document.activeElement) {
   const el = document.getElementById(id);
   if (!el || el.classList.contains("is-open")) return;
@@ -1219,6 +1256,8 @@ function openSheet(id, trigger = document.activeElement) {
   sheet.style.setProperty("--sheet-origin-x", `${(horizontal - .5) * 86}px`);
   sheet.style.setProperty("--sheet-origin-y", `${Math.max(26, Math.min(100, (vertical - .48) * 170))}%`);
   sheetOpener = trigger;
+  sheetOpeners.set(id, trigger);
+  sheetStack.push(id);
   el.inert = false;
   el.classList.add("is-open");
   el.setAttribute("aria-hidden", "false");
@@ -1231,20 +1270,33 @@ function openSheet(id, trigger = document.activeElement) {
 function closeSheet(id) {
   const el = document.getElementById(id);
   if (!el?.classList.contains("is-open")) return;
+  /* 取消/点遮罩/返回键都算取消，避免上一次的回调残留到下一次确认 */
+  if (id === "confirmSheet") confirmAction = null;
+  const opener = sheetOpeners.get(id) || null;
+  sheetOpeners.delete(id);
+  const at = sheetStack.lastIndexOf(id);
+  if (at >= 0) sheetStack.splice(at, 1);
   el.inert = true;
-  if (sheetOpener?.isConnected) sheetOpener.focus({ preventScroll: true });
-  sheetOpener = null;
   el.classList.remove("is-open");
   el.classList.remove("is-pulling");
   el.setAttribute("aria-hidden", "true");
   if (!$(".sheet-wrap.is-open")) {
+    sheetOpener = null;
     $("#app").classList.remove("has-sheet");
     $("#pages").inert = false;
     $(".tabbar").inert = false;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
   }
 }
 function closeAllSheets() {
   $$(".sheet-wrap.is-open").forEach((s) => closeSheet(s.id));
+}
+/** 只关最上面一层：确认框盖在表单上时，返回键不应该把表单一起关掉 */
+function closeTopSheet() {
+  const id = sheetStack[sheetStack.length - 1];
+  if (!id) return false;
+  closeSheet(id);
+  return true;
 }
 
 function bindSheetGestures() {
@@ -1300,6 +1352,7 @@ function openEntry(cat, presetAmount, trigger, editId) {
     mileage: editing && editing.mileage ? String(editing.mileage) : "",
     liters: editing && editing.liters ? String(editing.liters) : "",
     note: editing ? (editing.note || "") : "",
+    full: editing ? isFullFuel(editing) : true,
     editingId: editing ? editing.id : null,
   };
   buildCatGrid();
@@ -1314,43 +1367,75 @@ function openEntry(cat, presetAmount, trigger, editId) {
   $("#dateText").textContent = state.entry.date === todayISO ? "今天" : dateText(state.entry.date);
   renderAmount();
   syncFuelField();
+  $("#keypad").classList.remove("is-off");
   openSheet("entrySheet", trigger);
   setTimeout(() => { if (window.innerWidth > 520) $("#entryDate").blur(); }, 60);
 }
 
-/** 只有加油类别才显示加油量，并实时给出单价与本次油耗 */
+/** 只有加油类别才显示加油量与「是否加满」，并实时给出单价与本次油耗 */
 function syncFuelField() {
   const field = $("#fuelField");
+  const flags = $("#fuelFlags");
   const hint = $("#fuelHint");
   const isFuel = state.entry.cat === "fuel";
   field.hidden = !isFuel;
+  if (flags) flags.hidden = !isFuel;
   hint.hidden = !isFuel;
+  syncMileagePlaceholder();
   if (!isFuel) return;
+  const full = state.entry.full !== false;
+  $$("#fullSeg button").forEach((b) => {
+    b.classList.toggle("is-on", (b.dataset.full === "1") === full);
+  });
   const amount = parseFloat(state.entry.amount) || 0;
   const liters = parseFloat(state.entry.liters) || 0;
   const bits = [];
   if (amount > 0 && liters > 0) bits.push(`单价 ¥${(amount / liters).toFixed(2)}/L`);
-  if (liters > 0 && Number(state.entry.mileage) > 0) {
-    const prev = previousFuelRecord(state.entry.date, state.entry.mileage, state.entry.editingId);
-    if (prev) {
-      const dist = Number(state.entry.mileage) - Number(prev.mileage);
-      if (dist > 10) {
-        const value = (liters / dist) * 100;
-        if (value > 0 && value < 40) bits.push(`本次油耗 ${value.toFixed(1)} L/100km`);
-      }
-    }
+  if (!full) {
+    if (liters > 0) bits.push("这次没加满，不折算单次油耗");
+    else bits.push("没加满的记录会并入下个满箱周期");
+  } else {
+    const cycle = entryFuelCycle();
+    if (cycle) bits.push(`本次油耗 ${cycle.value.toFixed(1)} L/100km`);
   }
   hint.textContent = bits.length ? bits.join(" · ") : "填上加油量与里程，平均油耗才会越来越准";
   hint.classList.toggle("is-strong", bits.length > 0);
 }
 
-function previousFuelRecord(date, mileage, excludeId) {
-  const km = Number(mileage) || 0;
-  const pool = state.records.filter((r) => r.cat === "fuel" && Number(r.liters) > 0 && Number(r.mileage) > 0
-    && r.id !== excludeId
-    && (r.date < date || (r.date === date && Number(r.mileage) < km)));
-  if (!pool.length) return null;
-  return pool.sort((a, b) => Number(b.mileage) - Number(a.mileage))[0];
+/** 表单里这笔（视为加满）能凑出的满箱周期：上一个满箱点 → 当前里程 */
+function entryFuelCycle() {
+  const liters = parseFloat(state.entry.liters) || 0;
+  const km = Number(state.entry.mileage) || 0;
+  if (!(liters > 0) || !(km > 0)) return null;
+  if (state.entry.full === false) return null;
+  const others = state.records.filter((r) => r.cat === "fuel"
+    && r.id !== state.entry.editingId
+    && Number(r.mileage) > 0 && Number(r.liters) > 0
+    && Number(r.mileage) < km);
+  const start = others
+    .filter(isFullFuel)
+    .sort((a, b) => Number(b.mileage) - Number(a.mileage))[0];
+  if (!start) return null;
+  const between = others.filter((r) => Number(r.mileage) > Number(start.mileage));
+  const totalLiters = between.reduce((a, r) => a + Number(r.liters || 0), 0) + liters;
+  const dist = km - Number(start.mileage);
+  if (dist <= 10) return null;
+  const value = (totalLiters / dist) * 100;
+  if (!(value > 0) || value >= 40) return null;
+  return { value, totalLiters, dist };
+}
+
+/** 里程框的占位文案跟着类别走：保养/维修的里程只用于提醒，不参与油耗 */
+function syncMileagePlaceholder() {
+  const el = $("#entryMileage");
+  if (!el) return;
+  const map = {
+    fuel: "选填，用于算油耗",
+    care: "选填，用于算保养里程",
+    repair: "选填，用于算保养里程",
+    road: "选填，用于算每公里成本",
+  };
+  el.placeholder = map[state.entry.cat] || "选填";
 }
 
 function renderAmount() {
@@ -1409,6 +1494,7 @@ function saveEntry() {
     mileage: state.entry.mileage ? Number(state.entry.mileage) : null,
     note: state.entry.note.trim(),
     liters: state.entry.cat === "fuel" && liters > 0 ? Math.round(liters * 100) / 100 : null,
+    full: state.entry.cat === "fuel" ? state.entry.full !== false : true,
   };
   const commit = () => {
     if (editingId) {
@@ -1463,6 +1549,7 @@ function openRecord(id, trigger) {
   if (r.liters) {
     rows.push(["加油量", `${Number(r.liters).toFixed(1)} L`]);
     rows.push(["单价", `¥${(r.amount / r.liters).toFixed(2)}/L`]);
+    rows.push(["本次加油", r.full === false ? "没加满（并入下个周期）" : "加满跳枪"]);
   }
   rows.push(["备注", r.note || "无"]);
   $("#recordBody").innerHTML = `
@@ -1523,11 +1610,12 @@ function toast(text, tone) {
 
 /* ---------- 导出 ---------- */
 function buildCsvText() {
-  const rows = [["日期", "类别", "金额", "里程(km)", "加油量(L)", "备注"]];
+  const rows = [["日期", "类别", "金额", "里程(km)", "加油量(L)", "备注", "加满"]];
   [...state.records]
     .sort((a, b) => b.date.localeCompare(a.date))
     .forEach((r) => rows.push([
-      r.date, CATS[r.cat].name, r.amount, r.mileage || "", r.liters || "", r.note || "",
+      r.date, (CATS[r.cat] || CATS.other).name, r.amount, r.mileage || "", r.liters || "", r.note || "",
+      r.cat === "fuel" ? (r.full === false ? "否" : "是") : "",
     ]));
   return "\ufeff" + rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n");
 }
@@ -1595,6 +1683,23 @@ async function exportCsv() {
 
 /* ---------- 导入 ---------- */
 const CAT_BY_NAME = Object.fromEntries(Object.entries(CATS).map(([key, value]) => [value.name, key]));
+/* 别的版本 / 英文账本导出的类别 Key 不一定和本应用一致（最常见是 parking 对 park），
+   导入时统一归一，否则停车记录会被整批塞进「其他」 */
+const CAT_ALIAS = {
+  fuel: ["fuel", "gas", "gasoline", "petrol", "oil"],
+  care: ["care", "maintenance", "service"],
+  park: ["park", "parking"],
+  wash: ["wash", "carwash", "car-wash"],
+  insure: ["insure", "insurance"],
+  repair: ["repair", "fix"],
+  road: ["road", "highway", "toll"],
+  other: ["other", "misc"],
+};
+const CAT_ALIAS_INDEX = (() => {
+  const map = {};
+  Object.entries(CAT_ALIAS).forEach(([key, list]) => list.forEach((name) => { map[name] = key; }));
+  return map;
+})();
 
 function normalizeHeader(text) {
   return String(text || "").trim().toLowerCase()
@@ -1606,6 +1711,8 @@ function resolveCat(value) {
   const raw = String(value || "").trim();
   if (CATS[raw]) return raw;
   if (CAT_BY_NAME[raw]) return CAT_BY_NAME[raw];
+  const key = raw.toLowerCase().replace(/\s+/g, "");
+  if (CAT_ALIAS_INDEX[key]) return CAT_ALIAS_INDEX[key];
   const stripped = raw.replace(/(支出|费用|费)$/g, "");
   if (CAT_BY_NAME[stripped]) return CAT_BY_NAME[stripped];
   return "other";
@@ -1656,6 +1763,7 @@ function normalizeRecord(raw, index) {
   if (!date || !(amount > 0)) return null;
   const liters = numberFrom(raw.liters);
   const mileage = numberFrom(raw.mileage);
+  const fullText = String(raw.full == null ? "" : raw.full).trim();
   return {
     id: typeof raw.id === "string" && raw.id ? raw.id : `imp-${Date.now()}-${index}`,
     cat: resolveCat(raw.cat),
@@ -1664,6 +1772,7 @@ function normalizeRecord(raw, index) {
     mileage: mileage > 0 ? mileage : null,
     note: String(raw.note || "").slice(0, 60),
     liters: liters > 0 ? Math.round(liters * 100) / 100 : null,
+    full: !/^(false|0|no|否|没加满|未加满)$/i.test(fullText),
   };
 }
 
@@ -1677,6 +1786,7 @@ function parseCsvRecords(text) {
     mileage: ["里程km", "里程", "mileage", "km"],
     liters: ["加油量l", "加油量", "liters", "升数"],
     note: ["备注", "note", "memo"],
+    full: ["加满", "是否加满", "跳枪", "full"],
   };
   let headerIndex = -1;
   for (let i = 0; i < Math.min(rows.length, 5); i += 1) {
@@ -1686,7 +1796,7 @@ function parseCsvRecords(text) {
       break;
     }
   }
-  const map = { date: 0, cat: 1, amount: 2, mileage: 3, liters: 4, note: 5 };
+  const map = { date: 0, cat: 1, amount: 2, mileage: 3, liters: 4, note: 5, full: 6 };
   let body = rows;
   if (headerIndex >= 0) {
     const header = rows[headerIndex].map(normalizeHeader);
@@ -1705,6 +1815,7 @@ function parseCsvRecords(text) {
       mileage: row[map.mileage],
       liters: row[map.liters],
       note: row[map.note],
+      full: row[map.full],
     }, index);
     if (rec) records.push(rec);
   });
@@ -1867,7 +1978,7 @@ function buildNotifications() {
       icon: "#i-fuel",
       tone: "orange",
       title: `平均油耗 ${af.toFixed(1)} L/100km`,
-      body: `按最近两次带加油量的记录折算，累计油费 ¥${money(sum(state.records.filter((r) => r.cat === "fuel")))}。`,
+      body: `按最近一个满箱周期（两次加满跳枪之间）折算，累计油费 ¥${money(sum(state.records.filter((r) => r.cat === "fuel")))}。`,
       time: "数据",
     });
   }
@@ -1956,7 +2067,7 @@ function openInfo(kind) {
     : `<h3>这一版做了什么</h3>
        <p>补齐了加油量录入与真实油耗、车辆档案编辑、记录修改、CSV / JSON 导入，以及基于账本实时计算的消息提醒；新增 WebDAV 云备份与恢复，账本可以存到自己的网盘或 NAS。</p>
        <h3>数据口径</h3>
-       <p><b>平均油耗</b>用连续加满法：最近两次同时有加油量与里程的记录，用当次加油量 ÷ 两次里程差 × 100。记录不足时显示「--」。</p>
+       <p><b>平均油耗</b>用满箱法：从上一次「加满跳枪」到这一次「加满跳枪」，期间加的所有油量 ÷ 两点的里程差 × 100。中间没加满的那几笔会并进同一个周期，不会各自折算。记录不足时显示「--」。</p>
        <p><b>单公里成本</b>是账本总支出 ÷ 有效里程跨度，里程跨度小于 50 km 时不计算。</p>
        <p><b>保养提醒</b>按「上次保养里程 + 保养间隔」计算；没填上次保养里程时，自动取账本里最近一条保养或维修记录的里程。</p>
        <h3>说明</h3>
@@ -2568,7 +2679,59 @@ function bind() {
     if (key) pressKey(key.dataset.k);
   });
 
+  /* 整行可点即聚焦：Android WebView 里 input 本体只有一行字高，
+     点在上下留白处不聚焦，用户会以为键盘坏了 */
+  $$(".field").forEach((row) => {
+    row.addEventListener("click", (ev) => {
+      if (ev.target.closest("input, button, select, textarea")) return;
+      const input = row.querySelector("input:not([type='date'])");
+      if (input && !input.disabled) input.focus({ preventScroll: true });
+    });
+  });
+
+  /* 加油：是否加满跳枪 */
+  const fullSeg = $("#fullSeg");
+  if (fullSeg) {
+    fullSeg.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-full]");
+      if (!btn) return;
+      state.entry.full = btn.dataset.full === "1";
+      syncFuelField();
+    });
+  }
+
+  /* 系统键盘与自绘数字键盘互斥：点里程/加油量/备注时收起自绘键盘，
+     否则 Android 上两层键盘会把表单挤没 */
+  const keypad = $("#keypad");
+  ["#entryMileage", "#entryLiters", "#entryNote"].forEach((sel) => {
+    const el = $(sel);
+    if (!el || !keypad) return;
+    el.addEventListener("focus", () => keypad.classList.add("is-off"));
+    el.addEventListener("blur", () => setTimeout(() => {
+      /* 焦点直接换到另一个输入框时不要恢复，否则两层键盘会打架 */
+      const active = document.activeElement;
+      if (!active || !/^(INPUT|TEXTAREA)$/.test(active.tagName)) keypad.classList.remove("is-off");
+    }, 160));
+  });
+  /* 点「完成」时不要先把输入框失焦：一旦失焦，键盘从单列变回四列，
+     按钮会挪位置，点击就落空了 */
+  if (keypad) keypad.addEventListener("mousedown", (ev) => ev.preventDefault());
+  /* 想改金额时点一下金额区，把系统键盘收掉、数字键盘请回来 */
+  const amountBox = $(".amount-box");
+  if (amountBox && keypad) {
+    amountBox.addEventListener("click", () => {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      keypad.classList.remove("is-off");
+    });
+  }
+
   /* 记账表单 */
+  $("#entryDate").addEventListener("click", (e) => {
+    /* 部分 Android WebView 点透明 date 控件不弹日历，手动补一次 */
+    if (typeof e.target.showPicker === "function") {
+      try { e.target.showPicker(); } catch (err) { /* 已经弹出时会抛错，忽略 */ }
+    }
+  });
   $("#entryDate").addEventListener("change", (e) => {
     state.entry.date = e.target.value || todayISO;
     const d = state.entry.date;
@@ -2692,7 +2855,7 @@ function bind() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if ($("#yearReport").classList.contains("is-open")) { closeReport(); return; }
-      closeAllSheets();
+      if (closeTopSheet()) return;
       return;
     }
     const sheetOpen = $("#entrySheet").classList.contains("is-open");
@@ -2734,7 +2897,8 @@ function bindBackButton() {
   if (!App?.addListener) return;
   App.addListener("backButton", () => {
     if ($("#yearReport").classList.contains("is-open")) { closeReport(); return; }
-    if ($$(".sheet-wrap.is-open").length) { closeAllSheets(); return; }
+    /* 一层一层退：确认框 → 表单 → 其余弹层，只有首页才退出 */
+    if (closeTopSheet()) return;
     if (state.page !== "home") { go("home"); return; }
     App.exitApp();
   });
@@ -2777,3 +2941,13 @@ syncWebdavForm();
 renderNotifications();
 tickClock();
 setInterval(tickClock, 20000);
+
+/* PWA 快捷方式「记一笔」：带 action=entry 启动时直接打开记账抽屉 */
+(function handleLaunchAction() {
+  try {
+    const params = new URLSearchParams(location.search);
+    if (params.get("action") !== "entry") return;
+    history.replaceState(null, "", location.pathname + location.hash);
+    setTimeout(() => openEntry(), 260);
+  } catch (err) { /* 忽略 */ }
+})();

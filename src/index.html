@@ -338,7 +338,7 @@
                   <span class="metric__label">平均油耗</span>
                 </div>
                 <div class="metric__val"><b id="avgFuel">8.1</b><i>L/100km</i></div>
-                <div class="metric__hint" id="avgFuelHint">连续加满法</div>
+                <div class="metric__hint" id="avgFuelHint">满箱到满箱 · 跳枪法</div>
               </div>
               <div class="glass metric metric--blue">
                 <div class="metric__ghost"></div>
@@ -595,7 +595,7 @@
               <span style="flex:1;min-width:0">
                 <span class="car-mini__n" id="carMiniName">小吉 · 燃油汽车</span>
                 <span class="car-mini__s" style="display:block" id="meCarSub">当前里程 8,012 km · 车龄 1 年 3 个月</span>
-                <span class="car-mini__tag" id="meCareTag">下次保养还剩 1,792 km</span>
+                <span class="car-mini__tag" id="meCareTag">下次保养：记录里程后计算</span>
               </span>
               <svg class="ico" style="width:14px;height:14px;color:rgba(14,31,56,.22)"><use href="#i-chev" /></svg>
             </button>
@@ -881,6 +881,13 @@
                 <label>加油量</label>
                 <input type="number" id="entryLiters" inputmode="decimal" step="0.01" min="0" placeholder="选填，填了就能算油耗" />
                 <span class="field__suffix">L</span>
+              </div>
+              <div class="yc-flag" id="fuelFlags" hidden>
+                <span class="yc-flag__k">这次加满跳枪了吗</span>
+                <div class="yc-seg" id="fullSeg" role="group" aria-label="本次是否加满跳枪">
+                  <button type="button" data-full="1" class="is-on">加满跳枪</button>
+                  <button type="button" data-full="0">没加满</button>
+                </div>
               </div>
               <div class="fuel-hint" id="fuelHint" hidden></div>
               <div class="field">
