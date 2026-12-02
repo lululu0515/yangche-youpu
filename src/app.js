@@ -8,7 +8,7 @@ const pad = (n) => String(n).padStart(2, "0");
 const STORE_KEY = "yangche.records.v2";
 const VEHICLE_KEY = "yangche.vehicle.v1";
 const SETTINGS_KEY = "yangche.settings.v1";
-const APP_VERSION = "1.11.5";
+const APP_VERSION = "1.11.6";
 const BACKUP_PREFIX = "yangche-";
 const BACKUP_KEEP = 10;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -291,6 +291,28 @@ function fuelCycle() {
   return { value, start, end, liters, dist };
 }
 
+/* 累计平均：第一个满箱点 → 最后一个满箱点，中间所有油量 ÷ 两点里程差。
+   这就是「总耗油 ÷ 总里程」的总量法：各周期在中间首尾相接，
+   加满跳枪的液位误差相互抵消，只剩首末两箱的差，样本越长越稳。 */
+function fuelLifetime() {
+  const list = fuelEntries();
+  if (list.length < 2) return null;
+  const fullIdx = [];
+  list.forEach((r, i) => { if (isFullFuel(r)) fullIdx.push(i); });
+  if (fullIdx.length < 2) return null;
+  const from = fullIdx[0];
+  const to = fullIdx[fullIdx.length - 1];
+  const start = list[from];
+  const end = list[to];
+  const dist = Number(end.mileage) - Number(start.mileage);
+  if (!(dist > 0)) return null;
+  const liters = list.slice(from + 1, to + 1).reduce((a, r) => a + Number(r.liters || 0), 0);
+  const value = (liters / dist) * 100;
+  if (!(value > 0) || value >= 40) return null;
+  return { value, start, end, liters, dist, cycles: fullIdx.length - 1 };
+}
+
+/** 本次油耗：最近一个完整满箱周期 */
 function avgFuel() {
   const cycle = fuelCycle();
   return cycle ? cycle.value : null;
@@ -307,19 +329,30 @@ function costPerKm() {
 
 /* 指标为空时，把「还差什么」直接写在卡片下方，避免用户以为是故障 */
 function fuelHintText() {
-  if (fuelCycle()) return "满箱到满箱 · 跳枪法";
+  const cycle = fuelCycle();
+  if (cycle) return `一箱 ${money(cycle.dist)} km`;
   const fuel = fuelEntries();
   if (fuel.length === 0) return "记 2 次加油后显示";
   if (fuel.length === 1) return "再记 1 次加油即可";
   const fulls = fuel.filter(isFullFuel);
-  if (fulls.length < 2) return "「加满跳枪」满 2 次后显示";
+  if (fulls.length < 2) return "「加满跳枪」满 2 次";
   const miles = fulls.map((r) => Number(r.mileage));
-  if (new Set(miles).size < 2) return "两次加满的里程需不同";
+  if (new Set(miles).size < 2) return "两次加满里程需不同";
+  return "里程或油量可能有误";
+}
+
+function lifetimeFuelHintText() {
+  const life = fuelLifetime();
+  if (life) return `${life.cycles} 个满箱周期`;
+  const fuel = fuelEntries();
+  if (fuel.length === 0) return "记 2 次加油后显示";
+  if (fuel.length === 1) return "再记 1 次加油即可";
+  if (fuel.filter(isFullFuel).length < 2) return "「加满跳枪」满 2 次";
   return "里程或油量可能有误";
 }
 
 function costHintText() {
-  if (costPerKm() !== null) return "记账区间费用 ÷ 区间里程";
+  if (costPerKm() !== null) return "含全部花费";
   const miles = state.records.filter((r) => Number(r.mileage) > 0).map((r) => Number(r.mileage));
   if (miles.length < 2) return "需 2 笔带里程的记录";
   const span = Math.max(...miles) - Math.min(...miles);
@@ -493,9 +526,12 @@ function renderHome() {
 
   const af = avgFuel();
   $("#avgFuel").textContent = af ? af.toFixed(1) : "--";
+  const life = fuelLifetime();
+  $("#lifetimeFuel").textContent = life ? life.value.toFixed(1) : "--";
   const cpk = costPerKm();
   $("#perKm").textContent = cpk ? cpk.toFixed(1) : "--";
   $("#avgFuelHint").textContent = fuelHintText();
+  $("#lifetimeFuelHint").textContent = lifetimeFuelHintText();
   $("#perKmHint").textContent = costHintText();
 
   const fuelTotal = sum(all.filter((r) => r.cat === "fuel"));
@@ -763,7 +799,7 @@ function renderReport() {
   const days = new Set(recs.map((r) => r.date)).size;
   const fuelCount = recs.filter((r) => r.cat === "fuel").length;
   const shopCount = recs.filter((r) => r.cat === "care" || r.cat === "repair").length;
-  const af = avgFuel();
+  const af = fuelLifetime();
   const cpk = km > 0 ? total / km : 0;
 
   /* 封面 */
@@ -855,9 +891,9 @@ function renderReport() {
       <div class="rp-tile__s">保养与维修</div>
     </div>
     <div class="rp-tile">
-      <div class="rp-tile__k">平均油耗</div>
-      <div class="rp-tile__v"><b>${af ? af.toFixed(1) : "--"}</b><span>L/100km</span></div>
-      <div class="rp-tile__s">${af && af < 8.5 ? "比同级车更省" : "市区通勤为主"}</div>
+      <div class="rp-tile__k">累计平均</div>
+      <div class="rp-tile__v"><b>${af ? af.value.toFixed(1) : "--"}</b><span>L/100km</span></div>
+      <div class="rp-tile__s">${af && af.value < 8.5 ? "比同级车更省" : "市区通勤为主"}</div>
     </div>
     <div class="rp-tile">
       <div class="rp-tile__k">单公里成本</div>
@@ -960,7 +996,7 @@ function renderMe() {
   $("#meCareTag").textContent = `下次保养：${service.text}`;
   $("#detailKm").textContent = money(km);
   $("#detailAge").textContent = age;
-  $("#detailFuel").textContent = avgFuel()?.toFixed(1) ?? "--";
+  $("#detailFuel").textContent = fuelLifetime()?.value.toFixed(1) ?? "--";
   $("#detailMonthKm").textContent = `${money(monthMileage(todayISO.slice(0, 7)))} km`;
   $("#carSheetTitle").textContent = `${vehicle.name || "我的车"}的档案`;
   $("#carSheetSub").textContent = [YCCar.modelLabel(currentStyle().body), vehicle.model, registeredText()].filter(Boolean).join(" · ");
@@ -1972,13 +2008,13 @@ function buildNotifications() {
     });
   }
 
-  const af = avgFuel();
+  const af = fuelLifetime();
   if (af) {
     items.push({
       icon: "#i-fuel",
       tone: "orange",
-      title: `平均油耗 ${af.toFixed(1)} L/100km`,
-      body: `按最近一个满箱周期（两次加满跳枪之间）折算，累计油费 ¥${money(sum(state.records.filter((r) => r.cat === "fuel")))}。`,
+      title: `累计平均油耗 ${af.value.toFixed(1)} L/100km`,
+      body: `按 ${af.cycles} 个满箱周期累计（${money(af.dist)} km）折算，累计油费 ¥${money(sum(state.records.filter((r) => r.cat === "fuel")))}。`,
       time: "数据",
     });
   }
@@ -2067,7 +2103,8 @@ function openInfo(kind) {
     : `<h3>这一版做了什么</h3>
        <p>补齐了加油量录入与真实油耗、车辆档案编辑、记录修改、CSV / JSON 导入，以及基于账本实时计算的消息提醒；新增 WebDAV 云备份与恢复，账本可以存到自己的网盘或 NAS。</p>
        <h3>数据口径</h3>
-       <p><b>平均油耗</b>用满箱法：从上一次「加满跳枪」到这一次「加满跳枪」，期间加的所有油量 ÷ 两点的里程差 × 100。中间没加满的那几笔会并进同一个周期，不会各自折算。记录不足时显示「--」。</p>
+       <p><b>本次油耗</b>取最近一个满箱周期：上一次「加满跳枪」到这一次「加满跳枪」，期间加的所有油量 ÷ 两点里程差 × 100。中间没加满的那几笔会并进同一个周期，不会各自折算。</p>
+       <p><b>累计平均</b>取第一个满箱点到最后一个满箱点，中间全部油量 ÷ 总里程差 × 100，就是「总耗油 ÷ 总里程」的总量法。周期越多越稳，不会因为某一箱跑高速或堵车就大幅跳动。两者记录不足时都显示「--」。</p>
        <p><b>单公里成本</b>是账本总支出 ÷ 有效里程跨度，里程跨度小于 50 km 时不计算。</p>
        <p><b>保养提醒</b>按「上次保养里程 + 保养间隔」计算；没填上次保养里程时，自动取账本里最近一条保养或维修记录的里程。</p>
        <h3>说明</h3>

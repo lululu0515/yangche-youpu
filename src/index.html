@@ -328,17 +328,28 @@
             <section class="home-overview" aria-labelledby="overviewTitle">
             <div class="overview-heading"><h2 id="overviewTitle">用车概览</h2></div>
             <!-- 指标 -->
-            <div class="metrics" style="--i:2">
+            <div class="metrics metrics--three" style="--i:2">
               <div class="glass metric">
                 <div class="metric__ghost"></div>
                 <div class="metric__top">
                   <div class="metric__icon metric__icon--orange">
                     <svg class="ico"><use href="#i-fuel" /></svg>
                   </div>
-                  <span class="metric__label">平均油耗</span>
+                  <span class="metric__label">本次油耗</span>
                 </div>
                 <div class="metric__val"><b id="avgFuel">8.1</b><i>L/100km</i></div>
-                <div class="metric__hint" id="avgFuelHint">满箱到满箱 · 跳枪法</div>
+                <div class="metric__hint" id="avgFuelHint">最近一箱</div>
+              </div>
+              <div class="glass metric metric--teal">
+                <div class="metric__ghost"></div>
+                <div class="metric__top">
+                  <div class="metric__icon metric__icon--teal">
+                    <svg class="ico"><use href="#i-chart" /></svg>
+                  </div>
+                  <span class="metric__label">累计平均</span>
+                </div>
+                <div class="metric__val"><b id="lifetimeFuel">8.3</b><i>L/100km</i></div>
+                <div class="metric__hint" id="lifetimeFuelHint">全部满箱周期</div>
               </div>
               <div class="glass metric metric--blue">
                 <div class="metric__ghost"></div>
@@ -942,7 +953,7 @@
               <div class="cardetail__stats">
                 <div class="cstat"><b id="detailKm">—</b><span>当前里程 km</span></div>
                 <div class="cstat"><b id="detailAge">—</b><span>车龄</span></div>
-                <div class="cstat"><b id="detailFuel">—</b><span>油耗 L/100km</span></div>
+                <div class="cstat"><b id="detailFuel">—</b><span>累计油耗 L/100km</span></div>
               </div>
 
               <div class="setgroup" style="margin-top:0;background:rgba(255,255,255,.5);box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)">
