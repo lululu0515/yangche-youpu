@@ -7,7 +7,7 @@
 - **PWA**：`www/` 部署到任意静态服务器即可「添加到主屏幕」，全屏无浏览器 UI 运行
 - **云备份**：内置 WebDAV 客户端，账本可备份到坚果云、Nextcloud、群晖等自有存储
 
-当前版本：**v1.11.5** · 开源协议：[MIT](LICENSE)
+当前版本：**v1.11.6** · 开源协议：[MIT](LICENSE)
 
 > 仓库地址：https://github.com/lululu0515/yangche-youpu
 
@@ -69,7 +69,7 @@ npm run build:dev    # 调试构建：代码保持可读，方便断点
 
 ```bash
 # 方式一：直接安装
-# 从 Releases 下载 yangche-youpu-v1.11.5.apk（或最新版），允许「安装未知来源应用」后安装
+# 从 Releases 下载 yangche-youpu-v1.11.6.apk（或最新版），允许「安装未知来源应用」后安装
 
 # 方式二：自己编译（需要 SDK 35 + JDK 21）
 cd android
