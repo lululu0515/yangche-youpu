@@ -8,7 +8,7 @@ const pad = (n) => String(n).padStart(2, "0");
 const STORE_KEY = "yangche.records.v2";
 const VEHICLE_KEY = "yangche.vehicle.v1";
 const SETTINGS_KEY = "yangche.settings.v1";
-const APP_VERSION = "1.11.6";
+const APP_VERSION = "1.11.7";
 const BACKUP_PREFIX = "yangche-";
 const BACKUP_KEEP = 10;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");

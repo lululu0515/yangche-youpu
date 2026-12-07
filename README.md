@@ -7,7 +7,7 @@
 - **PWA**：`www/` 部署到任意静态服务器即可「添加到主屏幕」，全屏无浏览器 UI 运行
 - **云备份**：内置 WebDAV 客户端，账本可备份到坚果云、Nextcloud、群晖等自有存储
 
-当前版本：**v1.11.6** · 开源协议：[MIT](LICENSE)
+当前版本：**v1.11.7** · 开源协议：[MIT](LICENSE)
 
 > 仓库地址：https://github.com/lululu0515/yangche-youpu
 
@@ -69,7 +69,7 @@ npm run build:dev    # 调试构建：代码保持可读，方便断点
 
 ```bash
 # 方式一：直接安装
-# 从 Releases 下载 yangche-youpu-v1.11.6.apk（或最新版），允许「安装未知来源应用」后安装
+# 从 Releases 下载 yangche-youpu-v1.11.7.apk（或最新版），允许「安装未知来源应用」后安装
 
 # 方式二：自己编译（需要 SDK 35 + JDK 21）
 cd android
@@ -236,6 +236,7 @@ Capacitor 的 `CapacitorHttp` 内部正是 `HttpURLConnection`，所以即便开
 
 - 协议：[MIT](LICENSE)，可自由使用、修改、商用，保留版权声明即可
 - 第三方组件与素材授权见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+- 卡片与弹层的玻璃配方参照 [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（MIT），未使用其 React 组件与 WebGL 着色器
 - 欢迎提 Issue 与 PR。改动前建议先跑一次 `npm run build:dev`，确认界面与交互正常
 
 **关于防逆向措施**：仓库里的 `scripts/harden-web.cjs` 与 `SecurityGuard.java` 是发布构建用的加固手段，默认对源码开发者透明。如果你 fork 后要发布自己的版本，记得替换 `SecurityGuard.SEAL` 里的证书摘要，否则装到手机上会因签名不匹配而退出。

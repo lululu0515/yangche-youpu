@@ -141,8 +141,14 @@ em { font-style: normal; }
 
 .ambient {
   position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(98% 54% at 105% 9%, #cce8e2, transparent 69%),
-    radial-gradient(97% 50% at -8% 66%, #e1e7f7, transparent 65%), #f2f7f6;
+  /* 玻璃要有东西可「磨」：青、蓝、暖三团色晕垫在卡片下面，
+     透上来才有冷暖变化，不然再厚的磨砂也只是白 */
+  background:
+    radial-gradient(96% 52% at 104% 4%, #a9ded1, transparent 66%),
+    radial-gradient(90% 52% at -10% 46%, #c8d6f6, transparent 62%),
+    radial-gradient(64% 34% at 50% 96%, #f7e3c9, transparent 70%),
+    radial-gradient(80% 40% at 30% 22%, #d8f1e8, transparent 72%),
+    #edf5f2;
 }
 
 /* ============ 状态栏 ============ */
@@ -226,8 +232,24 @@ em { font-style: normal; }
 @keyframes page-arrive { from { opacity:.78; transform:translateX(var(--page-offset,0px)); } }
 :root {
   --ink: #152d2a; --ink-2: #445d57; --ink-3: #536a64; --ink-4: #5e706b;
-  --brand-ink: #086551; --paper: rgba(253, 255, 255, .9);
-  --pane-shadow: inset 0 1px 1px #fff, inset 0 0 0 1px #ffffff96, 0 6px 20px -15px #28566b5c;
+  --brand-ink: #086551;
+  /* 液态玻璃：卡片层。参数取自 bilalgursen/liquid-glass 的 CARD_OPTICS / SHADOW：
+     85% 白 tint、1.5 倍饱和、1px 内侧亮边、上下两道 rim、两层柔影。
+     这里按本应用的青绿底色调整了色相，透明度压低以便背景透上来。 */
+  --paper: rgba(255, 255, 255, .74);
+  --paper-blur: none;
+  --glass-rim-top: rgba(255, 255, 255, .96);
+  --glass-rim-bottom: rgba(255, 255, 255, .38);
+  --glass-edge: rgba(255, 255, 255, .54);
+  --pane-shadow:
+    inset 0 1.5px 0 var(--glass-rim-top),
+    inset 0 -1px 0 var(--glass-rim-bottom),
+    inset 0 -18px 22px -20px rgba(255, 255, 255, .95),
+    inset 0 0 0 1px var(--glass-edge),
+    0 0 0 .5px rgba(14, 31, 56, .07),
+    0 2px 4px -2px rgba(16, 56, 54, .10),
+    0 14px 30px -12px rgba(18, 52, 86, .25),
+    0 28px 56px -26px rgba(18, 52, 86, .21);
   --lens-highlight: radial-gradient(ellipse at var(--light-x, 23%) 0%, #ffffffb3, #ffffff00 58%);
   --lens-face: var(--lens-highlight), linear-gradient(155deg, #ffffffe6, #f1f8edc7);
   --lens-filter: none;
@@ -237,12 +259,58 @@ em { font-style: normal; }
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root { --lens-face: var(--lens-highlight), linear-gradient(155deg, #fcffff91, #eefbf670 52%, #e5f1fb86);
-    --lens-filter: saturate(1.52) blur(8px); }
+    --lens-filter: saturate(1.52) blur(8px);
+    /* 卡片真正开始「透」：底色降到 56%，16px 磨砂把背景熬成色晕 */
+    --paper: rgba(255, 255, 255, .70);
+    --paper-blur: saturate(1.45) blur(18px);
+  }
 }
 .glass {
   position: relative; isolation: isolate; overflow: hidden; border-radius: var(--r-lg);
   background: var(--paper); box-shadow: var(--pane-shadow);
 }
+/* 液态玻璃：所有独立卡面共用同一层磨砂。子项（.metrics .metric）由父级统一磨，
+   再叠一次会白费一层合成。 */
+.glass,
+.metrics,
+#page-home .quad,
+.daygroup__list,
+.setgroup {
+  -webkit-backdrop-filter: var(--paper-blur);
+  backdrop-filter: var(--paper-blur);
+}
+.metrics .metric,
+.glass .glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* 液玻的边缘色散：玻璃把身后的颜色压成 1.5px 的彩边，
+   上缘偏冷、下缘偏暖，中间回白。用 conic 渐变 + mask 挖空只留描边。 */
+.glass::before,
+.metrics::before,
+#page-home .quad::before,
+.daygroup__list::before,
+.setgroup::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(from 200deg at 50% 45%,
+    rgba(255, 255, 255, .98) 0deg,
+    rgba(226, 242, 242, .55) 62deg,
+    rgba(255, 255, 255, .62) 140deg,
+    rgba(236, 246, 240, .45) 218deg,
+    rgba(255, 255, 255, .88) 300deg,
+    rgba(255, 255, 255, .98) 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 4;
+}
+.metrics, #page-home .quad, .daygroup__list, .setgroup { position: relative; }
 :focus-visible { outline: 3px solid #007c66; outline-offset: 2px; }
 /* ============ 通用组件 ============ */
 .ico { width: 22px; height: 22px; display: block; stroke-width: 1.75; }
@@ -541,11 +609,14 @@ em { font-style: normal; }
   padding: 10px 5px 9px;
   text-align: center;
   overflow: hidden;
-  background: linear-gradient(170deg, rgba(255,255,255,.84), rgba(255,255,255,.52));
+  background: linear-gradient(170deg, rgba(255,255,255,.62), rgba(255,255,255,.34));
+  -webkit-backdrop-filter: saturate(1.55) blur(12px);
+  backdrop-filter: saturate(1.55) blur(12px);
   box-shadow:
-    inset 0 1px 0 #fff,
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 -1px 0 rgba(255,255,255,.35),
     inset 0 0 0 1px rgba(255,255,255,.5),
-    0 12px 24px -20px rgba(20, 50, 90, .55);
+    0 10px 22px -20px rgba(20, 50, 90, .5);
 }
 .qcard::after {
   content: "";
@@ -625,19 +696,40 @@ em { font-style: normal; }
   gap: 7px;
   padding: 6px 0 2px;
   border-radius: 16px;
-  transition: transform .2s var(--spring), background .2s;
+  transition: background .2s;
 }
-.quick__item:active { transform: scale(.94); background: rgba(255,255,255,.4); }
+/* 液玻的按下是「鼓起来」不是「缩下去」：球体膨胀、高光扩散，松手回弹过一点 */
+.quick__item:active { background: transparent; }
+.quick__item:active .orb {
+  transform: scale(1.1);
+  filter: brightness(1.05) saturate(1.08);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255,255,255,1),
+    inset 0 -2px 3px -1px rgba(255,255,255,.55),
+    inset 0 -6px 10px -7px var(--orb-ink),
+    0 8px 16px -8px var(--orb-ink);
+  transition-duration: .11s;
+  transition-timing-function: cubic-bezier(.4, 0, .6, 1);
+}
 .orb {
   width: 46px; height: 46px; border-radius: 17px; display: grid; place-items: center;
-  color: var(--orb-ink); background: radial-gradient(ellipse at 28% 0%, #fff9, transparent 70%), var(--orb-tint);
-  box-shadow: inset 1px 1px 1px #fffe, inset -1px -1px 1px #fff9, inset 0 -3px 4px -3px var(--orb-ink), 0 3px 8px -6px var(--orb-ink);
+  color: var(--orb-ink);
+  background:
+    radial-gradient(ellipse at 30% 2%, rgba(255,255,255,.9), transparent 58%),
+    radial-gradient(ellipse at 74% 104%, rgba(255,255,255,.34), transparent 56%),
+    var(--orb-tint);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 -1.5px 0 rgba(255,255,255,.4),
+    inset 0 -4px 6px -5px var(--orb-ink),
+    0 4px 10px -7px var(--orb-ink);
+  transition: transform .38s cubic-bezier(.34, 1.56, .64, 1), box-shadow .2s, filter .2s;
 }
 .orb .ico { width: 22px; height: 22px; stroke-width: 1.85; }
-.orb--fuel { --orb-ink: #96511d; --orb-tint: #f1d5ac; }
-.orb--care { --orb-ink: #19664c; --orb-tint: #bdddc9; }
-.orb--park { --orb-ink: #365d87; --orb-tint: #ccdfeb; }
-.orb--wash { --orb-ink: #22686e; --orb-tint: #c2e1df; }
+.orb--fuel { --orb-ink: #96511d; --orb-tint: rgba(241, 213, 172, .78); }
+.orb--care { --orb-ink: #19664c; --orb-tint: rgba(189, 221, 201, .78); }
+.orb--park { --orb-ink: #365d87; --orb-tint: rgba(204, 223, 235, .78); }
+.orb--wash { --orb-ink: #22686e; --orb-tint: rgba(194, 225, 223, .78); }
 .quick__label { font-size: 10.5px; color: var(--ink-2); font-weight: 500; }
 
 /* ============ 燃油模块 ============ */
@@ -790,7 +882,10 @@ em { font-style: normal; }
   position:relative; height:100%; min-width:0; touch-action:none; border-radius:999px;
   color:#0b0f17; -webkit-tap-highlight-color:transparent;
 }
-.tab__ic, .tab__t { position:absolute; left:50%; transform:translate(-50%,-50%); }
+.tab__ic, .tab__t { position:absolute; left:50%; transform:translate(-50%,-50%);
+  transition: transform .34s cubic-bezier(.34, 1.56, .64, 1), opacity .2s; }
+.tab:active .tab__ic { transform: translate(-50%, -50%) scale(1.18); transition-duration: .1s; }
+.tab:active .tab__t { transform: translate(-50%, -50%) scale(.95); transition-duration: .1s; }
 .tab__ic { top:calc(50% - 9 * var(--dock-u)); width:calc(24 * var(--dock-u)); height:calc(24 * var(--dock-u)); }
 .tab .ico { position:absolute; inset:0; width:100%; height:100%; }
 .tab .ico--line { display:none; }
@@ -1135,12 +1230,15 @@ em { font-style: normal; }
   max-height: 92%;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(155deg, #fffffaeb, #eff7efed);
+  background: linear-gradient(155deg, rgba(255,255,250,.84), rgba(239,247,239,.74));
+  -webkit-backdrop-filter: saturate(1.55) blur(22px);
+  backdrop-filter: saturate(1.55) blur(22px);
   box-shadow:
-    inset 0 1px 0 #fff,
-    inset 0 0 0 1px rgba(255,255,255,.7),
-    0 -10px 60px -20px rgba(18, 46, 86, .45),
-    0 30px 60px -30px rgba(18, 46, 86, .6);
+    inset 0 1px 0 rgba(255,255,255,.98),
+    inset 0 -1px 0 rgba(255,255,255,.4),
+    inset 0 0 0 1px rgba(255,255,255,.72),
+    0 -10px 60px -20px rgba(18, 46, 86, .38),
+    0 30px 60px -30px rgba(18, 46, 86, .52);
   transform-origin: var(--sheet-anchor, 50%) 94%;
   transform: translate(var(--sheet-origin-x, 0px), var(--sheet-origin-y, 92%)) scale(.55,.38);
   opacity: 0;
@@ -2238,7 +2336,7 @@ html.is-app .report__scroll { padding-bottom: calc(20px + env(safe-area-inset-bo
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root { --lens-face: #f5f8f2; --lens-filter: none; --paper: #fafbf7; --ink-3: #394f48; --ink-4: #485951; }
+  :root { --lens-face: #f5f8f2; --lens-filter: none; --paper: #fafbf7; --paper-blur: none; --ink-3: #394f48; --ink-4: #485951; }
   .tabbar::before, .sheet, .monthstepper, .chip-filter { background: #f5f8f2; }
   .garage__open span { background: #234352; }
   .tabbar__lens { background: #cde3d84a; }
